@@ -1,6 +1,6 @@
-# Setup Guidelines PSSO‐IdP‐Proxy Tool ( Password Synchronization Workflow )
+# Setup Guidelines PSSO‐IdP‐Proxy Tool ( OpenID Connect ‐ OIDC Workflow )
 
-This guide covers the server-side configuration, deployment, and health verification for **Workflow 1: Password Synchronization (ROPG)** using **psso-idp-proxy-server-java**.
+This guide covers the server-side configuration, deployment, and health verification for **Workflow 2: OpenID Connect (OIDC) Web-Based Authentication (Token Exchange)** using **psso-idp-proxy-server-java**.
 
 ---
 
@@ -12,13 +12,13 @@ This guide covers the server-side configuration, deployment, and health verifica
 
 2. **TLS / SSL Certificate Trust (Apple System Root CA)**:
    - The server **must have TLS enabled** on port `443`.
-   - **Crucial Apple Platform SSO Requirement**: The Certificate Authority (CA) that signs your server's certificate **must be trusted in the macOS System Root Keychain** (such as Let's Encrypt, DigiCert, Sectigo, etc.).
+   - **Crucial Apple Platform SSO Requirement**: The Certificate Authority (CA) that signs your server's certificate **must be trusted in the macOS System Root Keychain** (such as Let's Encrypt, DigiCert, Sectigo, Cloudflare, etc.).
    - ⚠️ **Important**: Apple's Platform SSO framework **rejects** self-signed certificates and certificates whose CAs were installed via MDM configuration profiles.
 
 3. **Identity Provider (IdP) Support**:
-   - Your Identity Provider (e.g., Auth0, OneLogin, Keycloak, AWS Cognito, PingFederate) must support:
-     - **Authorization Code Flow** (`grant_type: authorization_code`) for user registration.
-     - **Resource Owner Password Credentials Flow** (`grant_type: password` / ROPG) for password verification and sync.
+   - Any standard OIDC Identity Provider (e.g., **Google Workspace**, **Microsoft Entra ID**, **Okta**, **Ping Identity**).
+   - Standard Web Application support with Authorization Code flow.
+   - **No Resource Owner Password Credentials (ROPG) required** (the `PSSO_ROPG_*` environment variables can be completely omitted for this workflow).
 
 ---
 
@@ -69,44 +69,28 @@ openssl pkcs12 -export \
 
 ---
 
-### B. OIDC Application 1: User Registration (Authorization Code Flow)
+### B. Upstream OIDC Web Application Setup
 
-In your Identity Provider, create an OIDC Application dedicated to interactive user registration:
+In your Identity Provider (Google Cloud Console, Microsoft Entra admin center, Okta, etc.), configure an OIDC Web Application:
 
-- **Grant Type**: `authorization_code`
+- **Application Type**: Web Application
 - **Allowed Scopes**: `openid`, `email`, `profile`
-- **Redirect URI**: `https://<DOMAIN_FQDN>/oidc/authCode/userRegistrationCallback`
-- **Assignment**: Assign this application to your target users/groups.
+- **Redirect URIs**:
+  - `https://<DOMAIN_FQDN>/oidc/webAuth/callback` *(Required for macOS login WebAuth)*
+  - `https://<DOMAIN_FQDN>/oidc/authCode/userRegistrationCallback` *(for User Registration)*
+- **Interactive Security**: MFA, Passkeys, and Conditional Access policies are fully supported and enforced by your IdP.
 
 Collect the following variables from your IdP:
 
 | Variable | Description | Example |
 | :--- | :--- | :--- |
-| `PSSO_AUTH_CODE_GRANT_OIDC_PROVIDER_URL` | Full OIDC Issuer URL for the IdP | `https://identity.example.com` |
-| `PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_ID` | Client ID of the Auth Code application | `0oab1c2d3e4f5g6h7i8j` |
-| `PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_SECRET` | Client Secret of the Auth Code application | `SecretKeySample123` |
+| `PSSO_AUTH_CODE_GRANT_OIDC_PROVIDER_URL` | Full OIDC Issuer URL for the IdP | `https://accounts.google.com` or `https://login.microsoftonline.com/<TENANT>/v2.0` |
+| `PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_ID` | Client ID of the OIDC Web application | `google_or_entra_client_id` |
+| `PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_SECRET` | Client Secret of the OIDC Web application | `google_or_entra_client_secret` |
 
 ---
 
-### C. OIDC Application 2: Password Verification / Sync (ROPG Flow)
-
-In your Identity Provider, create or configure an OIDC Application dedicated to direct password verification:
-
-- **Grant Type**: `password` (Resource Owner Password Credentials / ROPC)
-- **Allowed Scopes**: `openid`, `email`, `profile`
-- **Assignment**: Assign this application to your target users/groups.
-
-Collect the following variables from your IdP:
-
-| Variable | Description | Example |
-| :--- | :--- | :--- |
-| `PSSO_ROPG_OIDC_PROVIDER_URL` | Full OIDC Issuer URL for the ROPG application | `https://identity.example.com` |
-| `PSSO_ROPG_CLIENT_ID` | Client ID of the ROPG application | `0oax9y8z7w6v5u4t3s2r` |
-| `PSSO_ROPG_CLIENT_SECRET` | Client Secret of the ROPG application | `SecretKeySample456` |
-
----
-
-### D. Server Storage & Internal Security Keys
+### C. Server Storage & Internal Security Keys
 
 | Variable | Description | Example |
 | :--- | :--- | :--- |
@@ -114,6 +98,9 @@ Collect the following variables from your IdP:
 | `PSSO_SERVER_KEY_PROTECTION_PASSWORD` | Strong password used to encrypt the server's private EC signing key (`serverSigningKey.jwe`). | Random secret string |
 | `PSSO_HMAC_SECRET_KEY` | Shared secret between this server and the [psso-client-swiftui](https://github.com/Muthu-Opensource-Solutions/psso-client-swiftui) app. | Shared secret string |
 | `PSSO_OIDC_CUSTOM_SCOPES` *(Optional)* | Any additional custom scopes required by your IdP (separated by space). | `""` |
+
+> [!NOTE]
+> `PSSO_ROPG_*` environment variables are **not required** for the OpenID Workflow and can be completely omitted.
 
 #### Tips:
 - Generate a secure random string for `PSSO_SERVER_KEY_PROTECTION_PASSWORD`:
@@ -127,7 +114,7 @@ Collect the following variables from your IdP:
 
 ---
 
-### E. Host Mount Directories
+### D. Host Mount Directories
 
 Create the required directories on your host machine to store persistent data, logs, and your certificate:
 
@@ -147,7 +134,7 @@ cp certs.p12 /opt/psso/certs.p12
 
 ## 4. Running the Server with Docker
 
-Run the container using `docker run`, substituting the placeholder values with your actual configuration:
+Run the container using `docker run`, substituting the placeholder values with your actual configuration (note that `PSSO_ROPG_*` is omitted):
 
 ```bash
 docker run -d \
@@ -157,11 +144,8 @@ docker run -d \
   -e SSL_KEYSTORE_PASSWORD="<YOUR_SSL_KEYSTORE_PASSWORD>" \
   -e SERVER_FILES_STORAGE_DIRECTORY="/data" \
   -e PSSO_AUTH_CODE_GRANT_OIDC_PROVIDER_URL="https://<YOUR_IDP_ISSUER_URL>" \
-  -e PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_ID="<YOUR_AUTH_CODE_CLIENT_ID>" \
-  -e PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_SECRET="<YOUR_AUTH_CODE_CLIENT_SECRET>" \
-  -e PSSO_ROPG_OIDC_PROVIDER_URL="https://<YOUR_IDP_ISSUER_URL>" \
-  -e PSSO_ROPG_CLIENT_ID="<YOUR_ROPG_CLIENT_ID>" \
-  -e PSSO_ROPG_CLIENT_SECRET="<YOUR_ROPG_CLIENT_SECRET>" \
+  -e PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_ID="<YOUR_CLIENT_ID>" \
+  -e PSSO_AUTH_CODE_GRANT_OIDC_CLIENT_SECRET="<YOUR_CLIENT_SECRET>" \
   -e PSSO_SERVER_KEY_PROTECTION_PASSWORD="<GENERATED_SERVER_KEY_PROTECTION_PASSWORD>" \
   -e PSSO_HMAC_SECRET_KEY="<SHARED_HMAC_SECRET_KEY>" \
   -v /opt/psso/data:/data \
@@ -192,3 +176,11 @@ docker run -d \
    ```json
    {"authsrv":{"apps":["84V944P795.com.muthuopensource.psso-client-swiftui"]}}
    ```
+
+3. **Verify WebAuth Authorize Endpoint**:
+   ```bash
+   curl -i "https://<DOMAIN_FQDN>/oidc/webAuth/authorize?state=test_state&login_hint=user@example.com"
+   ```
+   Expected response:
+   - `HTTP/1.1 302 Found` redirecting to the upstream IdP authorization URL.
+   - `Set-Cookie` header containing `X-State-Cookie`.
