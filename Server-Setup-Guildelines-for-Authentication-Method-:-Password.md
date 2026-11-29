@@ -1,5 +1,3 @@
-# Setup Guidelines PSSO‐IdP‐Proxy Tool ( Password Synchronization Workflow )
-
 This guide covers the server-side configuration, deployment, and health verification for **Workflow 1: Password Synchronization (ROPG)** using **psso-idp-proxy-server-java**.
 
 ---
