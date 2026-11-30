@@ -30,7 +30,7 @@ Pre-built multi-architecture Docker images are published in the **[Releases](htt
 
 2. **Decompress the downloaded archive**:
    ```bash
-   tar -xvf psso-idp-proxy-server-java-<TAG>-<ARCH>.tar.gz
+   gunzip psso-idp-proxy-server-java-<TAG>-<ARCH>.tar.gz
    ```
 
 3. **Load the Docker image into your host Docker daemon**:
